@@ -7,6 +7,9 @@
   function authenticate(username, password) {
     username = username.trim().toLowerCase(); password = password.trim();
     if (username === 'demo' && password === '123456') return Promise.resolve({role:'demo',token:null});
+    // Handheld (ROG Ally) bring-up login, client-side like demo. Temporary weak
+    // password: replace with a real presence account before field use. See HANDHELD.md.
+    if (username === 'handheld' && password === '0000') return Promise.resolve({role:'handheld',token:null});
     return new Promise((resolve, reject) => {
       const url = new URL('/presence', location.origin); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(url.href);
@@ -44,7 +47,7 @@
       el('bootOverlay')?.classList.remove('hidden');
       if(el('bootMessage')) el('bootMessage').textContent=`Opening ${result.role} console…`;
       if(el('bootProgressFill')) el('bootProgressFill').style.width='100%';
-      setTimeout(()=>location.replace(result.role==='simulation'?'dashboard.html?simulation=1':'dashboard.html?login=current'),400);
+      setTimeout(()=>location.replace(result.role==='simulation'?'dashboard.html?simulation=1':result.role==='handheld'?'handheld.html':'dashboard.html?login=current'),400);
     } catch (err) {
       if(error) {error.textContent=err.message;error.classList.add('visible');}
       busy=false; button.disabled=false;
