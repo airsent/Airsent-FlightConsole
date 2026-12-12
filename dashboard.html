@@ -75,6 +75,20 @@
 .logo-dropdown-btn img {
   display: block;
 }
+
+.logo-dropdown-btn {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.logo-version {
+  display: block;
+  margin-top: 3px;
+  font-size: 10px;
+  letter-spacing: 2px;
+  line-height: 1;
+  color: #8ea6b8;
+}
  
 .logo-dropdown-menu {
   display: none;
@@ -169,6 +183,7 @@ body.dashboard-fixed .left-column{grid-template-rows:calc(126px * var(--dashboar
   <div class="logo-dropdown">
     <button class="logo-dropdown-btn" type="button" aria-label="Open navigation menu">
       <img src="logo-topbar.png" alt="Airsent logo" class="top-logo">
+      <span class="logo-version">V2</span>
     </button>
     <div class="logo-dropdown-menu">
       <a href="dashboard.html">Main Dashboard</a>
