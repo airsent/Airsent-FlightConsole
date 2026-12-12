@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script src="demo-isolation.js?v=viewer-1"></script>
+<script src="console-local.js"></script>
+<script src="console-config.js?v=simulation-map-4"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#01040c">
+<title>Airsent Handheld Console</title>
+<link rel="preload" href="vendor/saira/saira-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css">
+<link rel="stylesheet" href="handheld.css?v=1">
+</head>
+<body>
+<header id="topbar">
+  <img src="logo-topbar.png" alt="Airsent">
+  <span class="v2">V2</span>
+  <span class="pill" id="linkPill"><span class="dot"></span><span id="linkText">LINK —</span></span>
+  <span class="pill" id="armPill">—</span>
+  <span class="pill" id="modePill">MODE —</span>
+  <span class="spacer"></span>
+  <span class="pill" id="battPill">BAT —</span>
+  <button id="signOut" type="button">Sign out</button>
+</header>
+
+<main id="views">
+  <section class="view" id="view-dashboard"></section>
+  <section class="view" id="view-pilot"></section>
+  <section class="view" id="view-mission"></section>
+  <section class="view" id="view-health"></section>
+  <section class="view" id="view-failsafe"></section>
+  <section class="view" id="view-preflight"></section>
+  <section class="view" id="view-logs"></section>
+  <section class="view" id="view-parameters"></section>
+  <section class="view" id="view-sensors"></section>
+</main>
+
+<nav id="bottomNav" aria-label="Console pages"></nav>
+
+<script src="vendor/leaflet-1.9.4/leaflet.js"></script>
+<script src="health-model.js?v=1"></script>
+<script src="failsafe-data.js?v=1"></script>
+<script src="handheld.js?v=1"></script>
+</body>
+</html>

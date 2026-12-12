@@ -9,7 +9,7 @@
     return /^(\/simulation)?\/(telem|cmd)(\/|$)/.test(url.pathname) || /^\/video(\/|$)/.test(url.pathname) || ['8765','8766','8767','8768'].includes(url.port);
   };
   const command = input => { const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, location.href); return /^(\/simulation)?\/cmd(\/|$)/.test(url.pathname) || url.port === '8767'; };
-  const allowed = input => role() === 'demo' ? !aircraft(input) : role() === 'viewer' ? !command(input) : true;
+  const allowed = input => role() === 'demo' ? !aircraft(input) : ['viewer','handheld'].includes(role()) ? !command(input) : true;
   window.airsentDemoIsolation = {isDemo:() => role() === 'demo', allowed};
   if (window.WebSocket) {
     const Native = window.WebSocket;
