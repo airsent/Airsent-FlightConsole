@@ -44,7 +44,7 @@
     nav.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.page === page));
     $('views').scrollTop = 0;
     render();
-    if (page === 'dashboard' || page === 'mission') ensureMap(page);
+    if (page === 'dashboard' || page === 'mission' || page === 'pilot') ensureMap(page);
   }
   addEventListener('hashchange', () => show(location.hash.replace('#/', '') || 'dashboard'));
 
@@ -60,6 +60,8 @@
   const trail = [];
   const sessionLog = [];
   let lastArmed = null, lastMode = null, lastPx = null, lastLink = null;
+  let followMap = true, widgetPanelOpen = false;
+  const hiddenWidgets = new Set(JSON.parse(localStorage.getItem('airsent-handheld-widgets') || '[]'));
 
   function log(text) {
     sessionLog.unshift({ at: new Date(), text });
@@ -176,6 +178,7 @@
       m.marker.setLatLng([frame.lat, frame.lon]);
       m.line.setLatLngs(trail);
       if (!m.centred) { m.map.setView([frame.lat, frame.lon], 17); m.centred = true; }
+      else if (followMap) m.map.panTo([frame.lat, frame.lon], { animate: false });
     }
   }
 
@@ -199,24 +202,77 @@
     return html;
   }
 
+
+  const mapTools = () => `<div class="map-tools">
+      <button type="button" class="chip ${followMap ? 'on' : ''}" data-follow>${followMap ? 'Following aircraft' : 'Follow aircraft'}</button>
+    </div>`;
+
+  function extraWidgets() {
+    const d = frame, px = pxOk();
+    const m = window.AirsentHealthModel ? window.AirsentHealthModel.model(frame) : null;
+    const vib = px && ['vib_x', 'vib_y', 'vib_z'].every(k => finite(d[k])) ? Math.max(d.vib_x, d.vib_y, d.vib_z) : null;
+    const power = px && finite(d.voltage) && finite(d.current) ? d.voltage * d.current : null;
+    const dist = distanceFromStart();
+    return [
+      ['vibration', 'Vibration', vib === null ? '--' : `${fmt(vib, 2)}<small> m/s²</small>`, 'Max of X/Y/Z'],
+      ['wind', 'Wind', px && d.wind && finite(d.wind.speed) ? `${fmt(d.wind.speed)}<small> m/s</small>` : '--',
+        px && d.wind && finite(d.wind.direction) ? `From ${Math.round(d.wind.direction)}°` : 'No wind measurement'],
+      ['power', 'Power draw', power === null ? '--' : `${Math.round(power)}<small> W</small>`,
+        px ? `${fmt(d.voltage)} V · ${fmt(d.current)} A` : ''],
+      ['datalink', 'Data link', m ? esc(m.type) : '--',
+        m && m.network ? `${esc(m.strength)}${m.percent === null ? '' : ' · ' + Math.round(m.percent) + '%'}${m.rsrp === null ? '' : ' · ' + Math.round(m.rsrp) + ' dBm'}` : 'No network link reported'],
+      ['rc', 'RC link', m && m.rcConnected ? '<span class="value ok" style="font-size:inherit">LINKED</span>' : '<span class="value bad" style="font-size:inherit">NO RC</span>',
+        m && m.rcPercent !== null ? `Signal ${Math.round(m.rcPercent)}%` : ''],
+      ['esc', 'ESC telemetry', m ? `${m.escCount}<small> / 4</small>` : '--', m && m.escError ? esc(m.escError) : 'Channels reporting'],
+      ['optflow', 'Optical flow', px && finite(d.of_quality) ? `${d.of_quality}<small>%</small>` : '--', 'Quality'],
+      ['cameras', 'Cameras', feedFresh() ? `${(d.front_cam_active ? 1 : 0) + (d.down_cam_active ? 1 : 0)}<small> / 2</small>` : '--',
+        `Front ${d.front_cam_active ? 'OK' : '—'} · Down ${d.down_cam_active ? 'OK' : '—'}`],
+      ['cpu', 'Jetson CPU', feedFresh() && finite(d.cpu) ? `${Math.round(d.cpu)}<small>%</small>` : '--',
+        feedFresh() && finite(d.telemetry_age) ? `Feed age ${Math.round(d.telemetry_age * 1000)} ms` : ''],
+      ['position', 'Position', px && finite(d.lat) ? d.lat.toFixed(5) : '--',
+        px && finite(d.lon) ? d.lon.toFixed(5) : ''],
+      ['distance', 'From start', dist === null ? '--' : dist < 1000 ? `${Math.round(dist)}<small> m</small>` : `${fmt(dist / 1000, 2)}<small> km</small>`,
+        'First fix this session'],
+      ['rtk', 'RTK corrections', m && m.rtkLink.online ? '<span class="value ok" style="font-size:inherit">RECEIVING</span>' : '<span class="value warn" style="font-size:inherit">NONE</span>',
+        m && m.rtkLink.fix ? 'Fix: ' + esc(m.rtkLink.fix) : ''],
+    ];
+  }
+
   const views = {
     dashboard() {
       const d = frame, px = pxOk();
       const battCls = px && finite(d.battery) ? (d.battery < 20 ? 'bad' : d.battery < 35 ? 'warn' : 'ok') : '';
-      return `<h2>Dashboard</h2>
-        <div class="rows" style="margin-bottom:14px">${alertHtml()}</div>
-        <div class="grid cols-3">
-          ${card('Altitude', px ? `${fmt(d.alt)}<small> m</small>` : '--', px && finite(d.rangefinder) ? `Lidar AGL ${fmt(d.rangefinder_agl ?? d.rangefinder, 2)} m` : '', 'hero')}
-          ${card('Speed', px ? `${fmt(d.spd)}<small> m/s</small>` : '--', px && finite(d.vspd) ? `Climb ${d.vspd >= 0 ? '+' : ''}${fmt(d.vspd)} m/s` : '', 'hero')}
-          ${card('Heading', px && finite(d.yaw) ? `${Math.round(((d.yaw % 360) + 360) % 360)}<small>°</small>` : '--', px ? `Roll ${fmt(d.roll)}° · Pitch ${fmt(d.pitch)}°` : '', 'hero')}
+      const battPct = px && finite(d.battery) ? Math.max(0, Math.min(100, d.battery)) : 0;
+      const extras = extraWidgets();
+      const shown = extras.filter(([id]) => !hiddenWidgets.has(id));
+      return `<div class="dash-head"><h2>Dashboard</h2>
+          <button type="button" class="chip ${widgetPanelOpen ? 'on' : ''}" data-widget-panel>Widgets ${shown.length}/${extras.length}</button></div>
+        <div class="rows" style="margin-bottom:12px">${alertHtml()}</div>
+        ${widgetPanelOpen ? `<div class="widget-panel">${extras.map(([id, label]) =>
+          `<button type="button" class="chip ${hiddenWidgets.has(id) ? '' : 'on'}" data-widget-toggle="${id}">${label}</button>`).join('')}</div>` : ''}
+        <div class="dash-layout">
+          <div class="mapwrap"><div class="mapbox dashmap" id="dashboardMap"></div>${mapTools()}</div>
+          <div class="rail">
+            <div class="card compact"><div class="label">Battery</div>
+              <div class="value ${battCls}">${px && finite(d.battery) ? Math.round(d.battery) + '<small>%</small>' : '--'}</div>
+              <div class="battbar"><div class="fill ${battCls}" style="width:${battPct.toFixed(0)}%"></div></div>
+              <div class="note">${px ? `${fmt(d.voltage)} V · ${fmt(d.current)} A` : ''}</div></div>
+            ${card('Mode', px ? esc(d.flight_mode || '--') : '--', px ? (d.armed ? 'ARMED' : 'Disarmed') : '', 'compact')}
+            ${card('GPS', px && finite(d.sats) ? `${d.sats}<small> sats</small>` : '--', px ? `${esc(d.fix_type || '—')} · HDOP ${fmt(d.hdop, 2)}` : '', 'compact')}
+            ${card('EKF', px ? (d.ekf_healthy ? '<span class="value ok" style="font-size:inherit">HEALTHY</span>' : '<span class="value warn" style="font-size:inherit">DEGRADED</span>') : '--', '', 'compact')}
+          </div>
         </div>
-        <div class="section"><div class="grid cols-4">
-          ${card('Battery', `<span class="value ${battCls}" style="font-size:inherit">${px && finite(d.battery) ? Math.round(d.battery) + '<small>%</small>' : '--'}</span>`, px ? `${fmt(d.voltage)} V · ${fmt(d.current)} A` : '')}
-          ${card('GPS', px && finite(d.sats) ? `${d.sats}<small> sats</small>` : '--', px ? `${esc(d.fix_type || '—')} · HDOP ${fmt(d.hdop, 2)}` : '')}
-          ${card('EKF', px ? (d.ekf_healthy ? '<span class="value ok" style="font-size:inherit">HEALTHY</span>' : '<span class="value warn" style="font-size:inherit">DEGRADED</span>') : '--', '')}
-          ${card('Jetson CPU', feedFresh() && finite(d.cpu) ? `${Math.round(d.cpu)}<small>%</small>` : '--', feedFresh() && finite(d.telemetry_age) ? `Feed age ${Math.round(d.telemetry_age * 1000)} ms` : '')}
+        <div class="section"><div class="grid cols-6">
+          ${card('Altitude', px ? `${fmt(d.alt)}<small> m</small>` : '--', '', 'compact')}
+          ${card('Speed', px ? `${fmt(d.spd)}<small> m/s</small>` : '--', '', 'compact')}
+          ${card('Climb', px && finite(d.vspd) ? `${d.vspd >= 0 ? '+' : ''}${fmt(d.vspd)}<small> m/s</small>` : '--', '', 'compact')}
+          ${card('Heading', px && finite(d.yaw) ? `${Math.round(((d.yaw % 360) + 360) % 360)}<small>°</small>` : '--', px ? `R ${fmt(d.roll)}° · P ${fmt(d.pitch)}°` : '', 'compact')}
+          ${card('Lidar AGL', px && finite(d.rangefinder) ? `${fmt(d.rangefinder_agl ?? d.rangefinder, 2)}<small> m</small>` : '--', '', 'compact')}
+          ${card('Jetson CPU', feedFresh() && finite(d.cpu) ? `${Math.round(d.cpu)}<small>%</small>` : '--', feedFresh() && finite(d.telemetry_age) ? `Feed ${Math.round(d.telemetry_age * 1000)} ms` : '', 'compact')}
         </div></div>
-        <div class="section"><h3>Position</h3><div class="mapbox" id="dashboardMap"></div></div>
+        ${shown.length ? `<div class="section"><h3>Widgets</h3><div class="grid cols-4">
+          ${shown.map(([, label, value, note]) => card(label, value, note, 'compact')).join('')}
+        </div></div>` : ''}
         <div class="section"><h3>Motors</h3><div class="card">${motorRows()}</div></div>`;
     },
 
@@ -248,7 +304,9 @@
           ${card('GPS', px && finite(d.sats) ? `${d.sats}<small> sats</small>` : '--', px ? `${esc(d.fix_type || '—')} · HDOP ${fmt(d.hdop, 2)}` : '')}
           ${card('Vibration', vib === null ? '--' : `${fmt(vib, 2)}<small> m/s²</small>`, 'Max of X/Y/Z')}
           ${card('Wind', px && d.wind && finite(d.wind.speed) ? `${fmt(d.wind.speed)}<small> m/s</small>` : '--', px && d.wind && finite(d.wind.direction) ? `From ${Math.round(d.wind.direction)}°` : 'No wind measurement reported')}
-        </div></div>`;
+        </div></div>
+        <div class="section"><h3>Position</h3>
+          <div class="mapwrap"><div class="mapbox" id="pilotMap"></div>${mapTools()}</div></div>`;
     },
 
     mission() {
@@ -256,7 +314,7 @@
       return `<h2>Mission</h2>
         <p class="sub">Live position and track. Planning, upload and mission commands stay on the desktop console — the handheld has no command channel.</p>
         <div class="rows" style="margin-bottom:14px">${alertHtml()}</div>
-        <div class="mapbox tall" id="missionMap"></div>
+        <div class="mapwrap"><div class="mapbox tall" id="missionMap"></div>${mapTools()}</div>
         <div class="section"><div class="grid cols-4">
           ${card('Mode', px ? esc(d.flight_mode || '--') : '--', px ? (d.armed ? 'ARMED' : 'Disarmed') : '')}
           ${card('Altitude', px ? `${fmt(d.alt)}<small> m</small>` : '--', '')}
@@ -419,6 +477,20 @@
       if (fresh) fresh.replaceWith(mapEl);
       updateMap(active);
     }
+    el.querySelectorAll('[data-follow]').forEach(btn => {
+      btn.onclick = () => { followMap = !followMap; render(); };
+    });
+    el.querySelectorAll('[data-widget-panel]').forEach(btn => {
+      btn.onclick = () => { widgetPanelOpen = !widgetPanelOpen; render(); };
+    });
+    el.querySelectorAll('[data-widget-toggle]').forEach(btn => {
+      btn.onclick = () => {
+        const id = btn.dataset.widgetToggle;
+        if (hiddenWidgets.has(id)) hiddenWidgets.delete(id); else hiddenWidgets.add(id);
+        localStorage.setItem('airsent-handheld-widgets', JSON.stringify([...hiddenWidgets]));
+        render();
+      };
+    });
     el.querySelectorAll('[data-check]').forEach(btn => {
       btn.onclick = () => {
         const done = JSON.parse(localStorage.getItem('airsent-handheld-preflight') || '{}');
